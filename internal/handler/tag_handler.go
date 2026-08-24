@@ -1,0 +1,112 @@
+package handler
+
+import (
+	"net/http"
+	"strconv"
+
+	"tagtopic/internal/model"
+	"tagtopic/pkg/httpx"
+)
+
+func (s *Server) registerTagRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/tags", s.createTag)
+	mux.HandleFunc("GET /api/tags", s.listTags)
+	mux.HandleFunc("GET /api/tags/top", s.topTags)
+	mux.HandleFunc("GET /api/tags/cloud", s.tagCloud)
+	mux.HandleFunc("POST /api/tags/merge", s.mergeTags)
+	mux.HandleFunc("GET /api/tags/{id}", s.getTag)
+	mux.HandleFunc("PUT /api/tags/{id}", s.updateTag)
+	mux.HandleFunc("DELETE /api/tags/{id}", s.deleteTag)
+}
+
+type createTagRequest struct {
+	Name  string `json:"name"`
+	Color string `json:"color"`
+}
+
+func (s *Server) createTag(w http.ResponseWriter, r *http.Request) {
+	var req createTagRequest
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.BadRequest(w, "请求体解析失败: "+err.Error())
+		return
+	}
+	t, err := s.svc.CreateTag(model.Tag{Name: req.Name, Color: req.Color})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	httpx.Created(w, t)
+}
+
+func (s *Server) listTags(w http.ResponseWriter, r *http.Request) {
+	pp := httpx.ParsePagination(r, 20, s.maxPageSize())
+	filter := model.TagFilter{Keyword: r.URL.Query().Get("keyword")}
+	items, total, err := s.svc.ListTags(filter, pp.Page, pp.Size)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	httpx.OK(w, httpx.PageResult{
+		Items:      items,
+		Pagination: httpx.Pagination{Page: pp.Page, Size: pp.Size, Total: total},
+	})
+}
+
+func (s *Server) topTags(w http.ResponseWriter, r *http.Request) {
+	n, _ := strconv.Atoi(r.URL.Query().Get("n"))
+	httpx.OK(w, s.svc.TopTags(n))
+}
+
+func (s *Server) tagCloud(w http.ResponseWriter, r *http.Request) {
+	httpx.OK(w, s.svc.TagCloud())
+}
+
+type mergeTagsRequest struct {
+	SourceID string `json:"source_id"`
+	TargetID string `json:"target_id"`
+}
+
+func (s *Server) mergeTags(w http.ResponseWriter, r *http.Request) {
+	var req mergeTagsRequest
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.BadRequest(w, "请求体解析失败: "+err.Error())
+		return
+	}
+	t, err := s.svc.MergeTags(req.SourceID, req.TargetID)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	httpx.OK(w, t)
+}
+
+func (s *Server) getTag(w http.ResponseWriter, r *http.Request) {
+	t, err := s.svc.GetTag(r.PathValue("id"))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	httpx.OK(w, t)
+}
+
+func (s *Server) updateTag(w http.ResponseWriter, r *http.Request) {
+	var req createTagRequest
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.BadRequest(w, "请求体解析失败: "+err.Error())
+		return
+	}
+	t, err := s.svc.UpdateTag(r.PathValue("id"), model.Tag{Name: req.Name, Color: req.Color})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	httpx.OK(w, t)
+}
+
+func (s *Server) deleteTag(w http.ResponseWriter, r *http.Request) {
+	if err := s.svc.DeleteTag(r.PathValue("id")); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	httpx.NoContent(w)
+}
