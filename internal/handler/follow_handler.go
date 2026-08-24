@@ -28,6 +28,8 @@ func (s *Server) follow(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
+	// 关注成功后投递通知；传入请求 ctx，以便客户端断开/取消后投递及时收口。
+	s.svc.NotifyFollow(r.Context(), f.TopicID)
 	httpx.Created(w, f)
 }
 
